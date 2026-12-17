@@ -42,6 +42,24 @@ export const TIPO_NOVEDAD_META: Record<
 /** Más reciente primero. Al hacer un deploy, agregá la nueva entrada acá arriba. */
 export const NOVEDADES: Novedad[] = [
   {
+    id: '2026-12-17-doce-meses-cerrados',
+    fecha: '2026-12-17',
+    titulo: 'Elegí qué 12 meses mirar',
+    resumen: 'Con el mes en curso o sólo con los meses ya cerrados.',
+    items: [
+      {
+        tipo: 'nuevo',
+        texto:
+          'En las solapas Facturación 12m e Histórico mensual de cada cliente, un botón te deja elegir entre los 12 meses que incluyen el mes en curso o los últimos 12 ya cerrados (en diciembre: de diciembre del año pasado a noviembre). Tu elección queda guardada para todos los clientes.',
+      },
+      {
+        tipo: 'mejora',
+        texto:
+          'En Comprobantes, los atajos de fechas suman «12 meses cerrados». El consumo del tope y la recategorización se siguen calculando igual que antes.',
+      },
+    ],
+  },
+  {
     id: '2026-11-06-totales-ventas-compras',
     fecha: '2026-11-06',
     titulo: 'Totales de ventas y compras del período',

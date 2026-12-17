@@ -640,12 +640,15 @@ function mesesEntre(desde: string, hasta: string): number {
 }
 
 /** Rangos rápidos para el filtro de fechas: [desde, hasta]. */
-function rangoRapido(cual: 'mes' | 'mesAnterior' | 'anio12'): [string, string] {
+type RangoRapido = 'mes' | 'mesAnterior' | 'anio12' | 'cerrados12';
+function rangoRapido(cual: RangoRapido): [string, string] {
   const hoy = new Date();
   const y = hoy.getFullYear();
   const m = hoy.getMonth();
   if (cual === 'mes') return [isoLocal(new Date(y, m, 1)), isoLocal(new Date(y, m + 1, 0))];
   if (cual === 'mesAnterior') return [isoLocal(new Date(y, m - 1, 1)), isoLocal(new Date(y, m, 0))];
+  // 12 meses cerrados: los que terminan en el mes anterior, sin el que está en curso.
+  if (cual === 'cerrados12') return [isoLocal(new Date(y, m - 12, 1)), isoLocal(new Date(y, m, 0))];
   // Últimos 12 meses calendario: del 1° de hace 11 meses al último día del mes en curso.
   return [isoLocal(new Date(y, m - 11, 1)), isoLocal(new Date(y, m + 1, 0))];
 }
@@ -680,7 +683,7 @@ function TotalesFiltrados({
   const hasta = fechaHasta || fechas[fechas.length - 1];
   const meses = desde && hasta ? mesesEntre(desde, hasta) : 1;
 
-  const atajo = (label: string, cual: 'mes' | 'mesAnterior' | 'anio12') => {
+  const atajo = (label: string, cual: RangoRapido) => {
     const [d, h] = rangoRapido(cual);
     const activo = d === fechaDesde && h === fechaHasta;
     return (
@@ -730,7 +733,8 @@ function TotalesFiltrados({
       <div className="flex flex-wrap gap-1.5">
         {atajo('Este mes', 'mes')}
         {atajo('Mes anterior', 'mesAnterior')}
-        {atajo('Últimos 12 meses', 'anio12')}
+        {atajo('12 meses cerrados', 'cerrados12')}
+        {atajo('12 meses con el actual', 'anio12')}
       </div>
     </div>
   );

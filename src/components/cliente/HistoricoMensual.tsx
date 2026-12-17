@@ -25,6 +25,8 @@ import { detalleHistorico } from '@/lib/trazabilidad';
 import { useHistorico } from '@/lib/queries';
 import { formatPuntoVenta, indicePuntosVenta, sistemaCorto } from '@/lib/puntosVenta';
 import { SumaMeses } from '@/components/cliente/SumaMeses';
+import { SelectorVentana12 } from '@/components/cliente/SelectorVentana12';
+import { enVentana12, useModoVentana12 } from '@/lib/ventana12';
 import type { Cliente } from '@/types';
 
 interface Props {
@@ -124,13 +126,16 @@ function TooltipPuntosVenta({
 export function HistoricoMensual({ cliente, real = true }: Props) {
   const [vista, setVista] = useState<Vista>('ambos');
   const [rango, setRango] = useState<Rango>(12);
+  const [modo12] = useModoVentana12();
+  // 12 meses cerrados: se pide un mes más y se descarta el que está en curso.
+  const cerrados = rango === 12 && modo12 === 'cerrados';
   const [unidad, setUnidad] = useState<Unidad>('nominal');
   // Meses tildados para sumar (pedido de los contadores: suma/promedio y margen contra el tope).
   const [seleccion, setSeleccion] = useState<Set<string>>(() => new Set());
 
   // Sólo clientes reales tienen histórico/ajuste; el tab se monta al abrirlo, así que la consulta es
   // efectivamente perezosa. El mock usa el historial embebido.
-  const { data: hist, isFetching } = useHistorico(cliente.cuit, rango, real);
+  const { data: hist, isFetching } = useHistorico(cliente.cuit, cerrados ? 13 : rango, real);
   const usaEndpoint = real && !!hist;
   const esAnio = usaEndpoint && hist!.agrupacion === 'anio';
 
@@ -145,7 +150,10 @@ export function HistoricoMensual({ cliente, real = true }: Props) {
   const filas: Fila[] = useMemo(() => {
     if (usaEndpoint) {
       const conIng = !esAnio && unidad === 'nominal';
-      return hist!.periodos.map(p => ({
+      const periodos = cerrados
+        ? hist!.periodos.filter(p => enVentana12(p.periodo, 'cerrados'))
+        : hist!.periodos;
+      return periodos.map(p => ({
         periodo: p.periodo,
         emit: unidad === 'hoy' ? p.emitidasNetasReal : p.emitidasNetas,
         recib: unidad === 'hoy' ? p.recibidasReal : p.recibidas,
@@ -158,21 +166,27 @@ export function HistoricoMensual({ cliente, real = true }: Props) {
     // Fallback embebido (mock, o mientras carga la primera vez): mensual, nominal, últimos `rango`.
     const meses = cliente.historialMensual;
     const corte = rango >= 900 ? 0 : Math.max(0, meses.length - rango);
-    return meses.slice(corte).map(h => ({
+    const visibles = cerrados
+      ? meses.filter(h => enVentana12(h.mes, 'cerrados'))
+      : meses.slice(corte);
+    return visibles.map(h => ({
       periodo: h.mes,
       emit: h.emitidasNetas,
       recib: h.recibidas,
       ing: h.ingresosNoFacturados || 0,
       pv: {},
     }));
-  }, [usaEndpoint, hist, esAnio, unidad, ingPorMes, cliente.historialMensual, rango]);
+  }, [usaEndpoint, hist, esAnio, unidad, ingPorMes, cliente.historialMensual, rango, cerrados]);
 
   const hayIngresos = filas.some(f => f.ing > 0);
 
   // El desglose por punto de venta sólo se ofrece si el cliente factura desde más de uno (con uno
   // solo sería idéntico a la vista de emitidas). Si deja de aplicar (otro rango, otro cliente),
   // la vista cae a 'ambos' sola.
-  const pvs = usaEndpoint ? hist!.puntosVenta ?? [] : [];
+  // Con meses cerrados se deja afuera el punto que sólo facturó en el mes descartado.
+  const pvs = (usaEndpoint ? hist!.puntosVenta ?? [] : []).filter(
+    pv => !cerrados || filas.some(f => pv in f.pv),
+  );
   const hayPV = pvs.length > 1;
   const vistaEf: Vista = vista === 'pv' && !hayPV ? 'ambos' : vista;
 
@@ -208,7 +222,7 @@ export function HistoricoMensual({ cliente, real = true }: Props) {
 
   const refCorto = hist ? formatMesCorto(hist.mesReferencia) : '';
   const rangoTxt =
-    rango >= 900 ? 'todo el período' : rango === 60 ? 'últimos 5 años' : `últimos ${rango} meses`;
+    rango >= 900 ? 'todo el período' : rango === 60 ? 'últimos 5 años' : `últimos ${rango} meses${cerrados ? ' cerrados' : ''}`;
   const desdeTxt =
     (rango === 60 || rango >= 900) && hist?.primerPeriodo
       ? ` · desde ${formatMesLargo(hist.primerPeriodo)}`
@@ -260,7 +274,7 @@ export function HistoricoMensual({ cliente, real = true }: Props) {
       </div>
 
       {real && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between mb-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between mb-4">
           <Tabs value={String(rango)} onValueChange={(v) => setRango(Number(v) as Rango)}>
             <TabsList className="w-full sm:w-auto">
               <TabsTrigger value="12" className="flex-1 sm:flex-none">12 meses</TabsTrigger>
@@ -269,6 +283,7 @@ export function HistoricoMensual({ cliente, real = true }: Props) {
               <TabsTrigger value="999" className="flex-1 sm:flex-none">Todo</TabsTrigger>
             </TabsList>
           </Tabs>
+          {rango === 12 && <SelectorVentana12 />}
           <Tabs value={unidad} onValueChange={(v) => setUnidad(v as Unidad)}>
             <TabsList className="w-full sm:w-auto">
               <TabsTrigger value="nominal" className="flex-1 sm:flex-none">Nominal</TabsTrigger>
@@ -399,7 +414,10 @@ export function HistoricoMensual({ cliente, real = true }: Props) {
           meses={filasSel}
           nominal={unidad === 'nominal'}
           hayIngresos={hayIngresos}
-          onUltimos12={() => tildar(filas.slice(-12).map(f => f.periodo))}
+          cerrados={modo12 === 'cerrados'}
+          onUltimos12={() =>
+            tildar(filas.filter(f => enVentana12(f.periodo, modo12)).map(f => f.periodo))
+          }
           onTodos={() => tildar(filas.map(f => f.periodo))}
           onLimpiar={() => tildar([])}
         />

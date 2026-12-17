@@ -15,7 +15,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatMonto, formatDate, formatCuit, cn } from '@/lib/utils';
-import { HOY } from '@/lib/monotributo';
+import { claveMes, enVentana12, limitesVentana12, useModoVentana12 } from '@/lib/ventana12';
+import { SelectorVentana12 } from '@/components/cliente/SelectorVentana12';
 import {
   etiquetaPuntoVenta,
   formatPuntoVenta,
@@ -186,22 +187,23 @@ function NombrePuntoVenta({
  * Replica EXACTAMENTE el criterio del cálculo de facturación (ver `derivarHistorial` y `_historial_12m`
  * en el backend): emitidos con fecha desde el primer día de hace 12 meses calendario; las facturas
  * suman y las notas de crédito restan. Así lo que se lista cuadra con el total que se muestra en la
- * situación del cliente.
+ * situación del cliente. Con «Meses cerrados» (ver `lib/ventana12`) la ventana se corre un mes atrás y
+ * deja de ser la base del tope: por eso ahí no se rotula así ni se compara con el total oficial.
  */
 export function FacturacionDetalle({ cliente }: Props) {
   const [vistaPV, setVistaPV] = useState<VistaPV>('total');
+  const [modo] = useModoVentana12();
+  const cerrados = modo === 'cerrados';
   // Nombre de cada punto de venta (el del contador gana sobre el registrado), por número.
   const pvIndex = useMemo(() => indicePuntosVenta(cliente), [cliente]);
   const {
     grupos, porPV, pvs, matrizPV, bruto, nc, neto, cant, cantNC, periodo, oficial, manual,
   } = useMemo(() => {
-    // Ventana: primer día del mes de hace 11 meses (= 12 meses calendario contando el actual).
-    const inicio = new Date(HOY.getFullYear(), HOY.getMonth() - 11, 1);
-    const fin = new Date(HOY.getFullYear(), HOY.getMonth(), 1);
-    const desdeStr = `${inicio.getFullYear()}-${String(inicio.getMonth() + 1).padStart(2, '0')}-01`;
+    // Ventana: 12 meses calendario, contando el actual o (meses cerrados) terminando en el anterior.
+    const { inicio, fin } = limitesVentana12(modo);
 
     const emitidos = cliente.comprobantes
-      .filter(c => c.direccion === 'emitido' && c.fechaEmision >= desdeStr)
+      .filter(c => c.direccion === 'emitido' && enVentana12(c.fechaEmision.slice(0, 7), modo))
       .sort(
         (a, b) =>
           b.fechaEmision.localeCompare(a.fechaEmision) ||
@@ -272,8 +274,7 @@ export function FacturacionDetalle({ cliente }: Props) {
       fila.set(c.puntoVenta, (fila.get(c.puntoVenta) ?? 0) + signo * c.monto);
     }
     const matrizPV = Array.from({ length: 12 }, (_, i) => {
-      const d = new Date(HOY.getFullYear(), HOY.getMonth() - i, 1);
-      const mes = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const mes = claveMes(new Date(fin.getFullYear(), fin.getMonth() - i, 1));
       const netos = netoMesPV.get(mes) ?? new Map<number, number>();
       let total = 0;
       for (const v of netos.values()) total += v;
@@ -299,7 +300,7 @@ export function FacturacionDetalle({ cliente }: Props) {
       oficial,
       manual,
     };
-  }, [cliente.comprobantes, cliente.facturacion12mOficial]);
+  }, [cliente.comprobantes, cliente.facturacion12mOficial, modo]);
 
   if (cant === 0) {
     return (
@@ -307,24 +308,30 @@ export function FacturacionDetalle({ cliente }: Props) {
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-primary">
           <Receipt className="h-6 w-6" />
         </div>
-        <div className="text-base font-medium">Sin comprobantes emitidos en los últimos 12 meses</div>
+        <div className="text-base font-medium">Sin comprobantes emitidos en los últimos 12 meses{cerrados && ' cerrados'}</div>
         <div className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
           Cuando este cliente tenga comprobantes emitidos en el período, vas a ver acá cada uno y cómo
           suman a su facturación.
+        </div>
+        <div className="mt-4 flex justify-center">
+          <SelectorVentana12 />
         </div>
       </Card>
     );
   }
 
-  const difOficial = oficial != null && Math.abs(oficial - neto) > 1;
+  const difOficial = !cerrados && oficial != null && Math.abs(oficial - neto) > 1;
 
   return (
     <div className="space-y-5">
       {/* Encabezado: reconciliación bruto − NC = neto */}
       <Card className="p-5 sm:p-6">
-        <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
-          <CalendarRange className="h-4 w-4" />
-          Facturación de los últimos 12 meses · {periodo}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
+            <CalendarRange className="h-4 w-4 shrink-0" />
+            Facturación de los últimos 12 meses{cerrados && ' cerrados'} · {periodo}
+          </div>
+          <SelectorVentana12 />
         </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-3">
           <div>
@@ -344,7 +351,7 @@ export function FacturacionDetalle({ cliente }: Props) {
             </div>
           </div>
           <div className="sm:border-l sm:border-border/60 sm:pl-4">
-            <div className="text-xs text-muted-foreground">Facturado neto (base del tope)</div>
+            <div className="text-xs text-muted-foreground">{cerrados ? 'Facturado neto' : 'Facturado neto (base del tope)'}</div>
             <div className="text-2xl font-semibold tabular-nums text-primary">
               {formatMonto(neto)}
             </div>

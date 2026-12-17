@@ -26,6 +26,7 @@ export function SumaMeses({
   meses,
   nominal,
   hayIngresos,
+  cerrados,
   onUltimos12,
   onTodos,
   onLimpiar,
@@ -34,6 +35,8 @@ export function SumaMeses({
   meses: MesSumable[];
   nominal: boolean;
   hayIngresos: boolean;
+  /** Los «últimos 12» son los ya cerrados (sin el mes en curso). */
+  cerrados: boolean;
   onUltimos12: () => void;
   onTodos: () => void;
   onLimpiar: () => void;
@@ -59,7 +62,7 @@ export function SumaMeses({
   const botones = (
     <div className="flex flex-wrap gap-1.5">
       <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={onUltimos12}>
-        Últimos 12 meses
+        Últimos 12 meses{cerrados && ' cerrados'}
       </Button>
       <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={onTodos}>
         Todos
